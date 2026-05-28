@@ -41,3 +41,14 @@ example
 # generated native folders
 /ios
 /android
+.expo-export-test/
+
+# local env
+.env
+.env*.local
+
+# Claude / harness local config
+.claude/
+
+# Vercel
+.vercel

@@ -1,56 +1,110 @@
-# Welcome to your Expo app 👋
+# Cadence — Mobile
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+The rhythm of becoming. A production iOS + Android habit tracker with a
+cockpit/glassmorphism aesthetic.
+Expo (managed) + expo-router + NativeWind v4 + Supabase + TanStack Query + Zustand.
+A 1:1 port of the web dashboard, plus auth, onboarding, push reminders, voice
+input, and a Claude-powered weekly review.
 
-## Get started
+## Stack
 
-1. Install dependencies
+- **Framework:** Expo SDK 54, React Native 0.81, TypeScript (strict)
+- **Routing:** expo-router (file-based, under `src/app`)
+- **Styling:** NativeWind v4 (Tailwind) + `react-native-svg` + `react-native-reanimated`
+- **Backend:** Supabase (Postgres + Auth + Storage + Edge Functions)
+- **State/data:** Zustand (app state) + TanStack Query (server data, optimistic updates)
+- **Notifications:** expo-notifications (daily local reminder)
+- **Voice:** expo-speech-recognition (on-device STT) — native builds only
+- **AI:** Anthropic Claude via a Supabase Edge Function (key stays server-side)
 
-   ```bash
-   npm install
-   ```
+> **SDK note:** Pinned to **SDK 54** (not 56) so it runs in the App Store
+> version of Expo Go on older iOS. Add native modules with `npx expo install`.
 
-2. Start the app
+## Environment variables
 
-   ```bash
-   npx expo start
-   ```
+Copy `.env.example` → `.env` and fill in:
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon public key>
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Only the **anon public** key goes in the app. The `service_role` key and the
+Anthropic key are **never** in the client — they live as Supabase secrets.
 
-### Other setup steps
+## Supabase setup
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+1. **Schema + RLS + trigger + storage** — run the SQL in
+   `supabase/migrations/` (in order) via the dashboard SQL Editor, or:
+   ```
+   supabase link --project-ref <ref>
+   supabase db push
+   ```
+   This creates the 7 tables (profiles, habits, daily_logs, mood_logs,
+   weekly_reviews, forgiveness_tokens, push_tokens) with row-level security
+   scoped to `auth.uid()`, the new-user → profile trigger, and the public
+   `avatars` storage bucket with own-folder policies.
+   (`supabase/apply_all.sql` is the concatenated convenience file.)
 
-## Learn more
+2. **Auth** — email confirmation can be on or off (Authentication → Sign In/Up).
+   Apple Sign-In requires enabling the Apple provider + a native build.
 
-To learn more about developing your project with Expo, look at the following resources:
+3. **Edge Functions** (Claude weekly review + voice parsing):
+   ```
+   supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+   supabase functions deploy weekly-review --use-api
+   supabase functions deploy parse-quick-capture --use-api
+   ```
+   Model: `claude-sonnet-4-5-20250929` (change in the function if needed —
+   verify availability via `GET https://api.anthropic.com/v1/models`).
+   If no key is set, the app uses its deterministic local-fallback review.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Run locally
 
-## Join the community
+```
+npm install
+npx expo start          # scan the QR with Expo Go (same Wi-Fi)
+```
 
-Join our community of developers creating universal apps.
+In **Expo Go** everything works **except** on-device voice (the mic buttons /
+"Speak" entry are hidden) — voice needs a native build. Everything else (auth,
+onboarding, dashboard, reminders, AI review) works in Expo Go.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Native / voice build
+
+On-device speech recognition only runs in a real build (not Expo Go):
+
+- **Local (no EAS):** requires full Xcode + CocoaPods (iOS) or Android Studio +
+  SDK (Android).
+  ```
+  npx expo run:ios       # iOS Simulator or a plugged-in iPhone (Apple ID in Xcode)
+  npx expo run:android   # Android emulator or device
+  ```
+- **EAS (cloud):** `eas build --profile development` → install via link/QR
+  (no TestFlight needed for a dev build).
+
+## TestFlight / Play internal testing
+
+```
+eas build --profile production --platform ios       # then submit to App Store Connect → TestFlight
+eas build --profile production --platform android    # AAB for Play internal testing
+```
+Apple Sign-In on device requires a paid Apple Developer account.
+
+## Project layout
+
+```
+src/app/            # routes: (auth), onboarding, index (dashboard), settings, voice-capture
+src/components/     # ui/, dashboard/, onboarding/, voice/
+src/lib/            # supabase, auth, profile, storage (data + optimistic writes),
+                    # stats (ported verbatim), ai-review, notifications, voice, quick-capture
+supabase/migrations # SQL schema + RLS + trigger + storage
+supabase/functions  # weekly-review, parse-quick-capture (Deno edge functions)
+scripts/gen-icons.mjs  # regenerates the neon icon set (sharp)
+```
+
+## Data backup
+
+Settings is reachable by tapping your name (top-right of the dashboard).
+The dashboard's Data panel exports/imports a JSON backup (web-compatible
+`habit_tracker_v1` schema) as an escape hatch.
